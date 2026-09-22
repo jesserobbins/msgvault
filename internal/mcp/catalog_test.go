@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -104,6 +105,40 @@ func rawCallTool(t *testing.T, opts ServeOptions, name string, arguments map[str
 		"arguments": arguments,
 	})
 	return response.Result
+}
+
+// assertPropertySchemasAreObjects fails when a property schema serializes as a boolean.
+// JSON Schema allows true/false schema nodes, but strict MCP clients type every property
+// schema as an object and reject the whole tools/list response that contains one.
+func assertPropertySchemasAreObjects(t *testing.T, node any, path string) {
+	t.Helper()
+	schema, ok := node.(map[string]any)
+	require.True(t, ok, "%s must be a schema object, not a boolean schema", path)
+
+	if properties, ok := schema["properties"].(map[string]any); ok {
+		for name, property := range properties {
+			assertPropertySchemasAreObjects(t, property, fmt.Sprintf("%s.properties.%s", path, name))
+		}
+	}
+	for _, keyword := range []string{"items", "additionalProperties"} {
+		if child, ok := schema[keyword].(map[string]any); ok {
+			assertPropertySchemasAreObjects(t, child, path+"."+keyword)
+		}
+	}
+	for _, keyword := range []string{"oneOf", "anyOf", "allOf", "prefixItems"} {
+		if children, ok := schema[keyword].([]any); ok {
+			for i, child := range children {
+				assertPropertySchemasAreObjects(t, child, fmt.Sprintf("%s.%s[%d]", path, keyword, i))
+			}
+		}
+	}
+	for _, keyword := range []string{"$defs", "definitions"} {
+		if defs, ok := schema[keyword].(map[string]any); ok {
+			for name, definition := range defs {
+				assertPropertySchemasAreObjects(t, definition, fmt.Sprintf("%s.%s.%s", path, keyword, name))
+			}
+		}
+	}
 }
 
 func toolsByName(t *testing.T, tools []map[string]any) map[string]map[string]any {
@@ -364,6 +399,10 @@ func TestCatalogSchemas(t *testing.T) {
 					must.True(ok, "%s outputSchema", tool["name"])
 					checks.Equal("https://json-schema.org/draft/2020-12/schema", outputSchema["$schema"], "%s output dialect", tool["name"])
 					checks.Equal("object", outputSchema["type"], "%s output type", tool["name"])
+
+					toolName := tool["name"].(string)
+					assertPropertySchemasAreObjects(t, inputSchema, toolName+" input")
+					assertPropertySchemasAreObjects(t, outputSchema, toolName+" output")
 
 					readOnly := tool["name"] != ToolCreateSavedView && tool["name"] != ToolDeleteSavedView &&
 						tool["name"] != ToolExportAttachment && tool["name"] != ToolStageDeletion &&

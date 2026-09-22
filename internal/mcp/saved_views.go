@@ -16,15 +16,18 @@ import (
 )
 
 type savedViewDefinition struct {
-	IncompatibilityReason string    `json:"incompatibility_reason,omitempty"`
-	ID                    int64     `json:"id"`
-	Name                  string    `json:"name"`
-	Description           *string   `json:"description,omitzero"`
-	CanonicalState        any       `json:"canonical_state"`
-	SchemaVersion         int       `json:"schema_version"`
-	Revision              int64     `json:"revision"`
-	CreatedAt             time.Time `json:"created_at"`
-	UpdatedAt             time.Time `json:"updated_at"`
+	IncompatibilityReason string  `json:"incompatibility_reason,omitempty"`
+	ID                    int64   `json:"id"`
+	Name                  string  `json:"name"`
+	Description           *string `json:"description,omitzero"`
+	// CanonicalState holds arbitrary stored JSON. The jsonschema tag keeps the reflected
+	// property schema non-empty so it serializes as an object: an unrestricted schema
+	// serializes as boolean true, which strict MCP clients reject.
+	CanonicalState any       `json:"canonical_state" jsonschema:"complete stored definition of the view, including fields this build cannot execute"`
+	SchemaVersion  int       `json:"schema_version"`
+	Revision       int64     `json:"revision"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 type listSavedViewsResponse struct {
